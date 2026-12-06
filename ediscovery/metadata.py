@@ -122,21 +122,37 @@ def extract_metadata(email: IngestedEmail, control_number: str, root: Path) -> d
 
 def build_rows(
     emails: list[IngestedEmail], root: Path
-) -> tuple[list[dict[str, str]], list[ProcessingException]]:
-    """Extract metadata for every email. Failures become processing exceptions."""
-    rows: list[dict[str, str]] = []
+) -> tuple[list[tuple[IngestedEmail, dict[str, str]]], list[ProcessingException]]:
+    """Extract metadata for every email. Failures become processing exceptions.
+
+    Returns (email, row) pairs so later stages can still reach the parsed
+    email (body, raw file) that belongs to each CSV row.
+    """
+    records: list[tuple[IngestedEmail, dict[str, str]]] = []
     exceptions: list[ProcessingException] = []
 
-    for email in emails:
-        control_number = f"DOC{len(rows) + 1:06d}"
+    for number, email in enumerate(emails, start=1):
+        control_number = f"DOC{number:06d}"
         try:
-            rows.append(extract_metadata(email, control_number, root))
+            records.append((email, extract_metadata(email, control_number, root)))
         except Exception as exc:  # e.g. a header so broken the parser chokes on it
             exceptions.append(
                 ProcessingException(email.custodian, email.path, f"metadata: {exc!r}")
             )
 
-    return rows, exceptions
+    return records, exceptions
+
+
+def exception_rows(exceptions: list[ProcessingException], root: Path) -> list[dict[str, str]]:
+    """Turn processing exceptions into rows for exceptions.csv."""
+    return [
+        {
+            "Custodian": exc.custodian,
+            "FilePath": relative_path(exc.path, root),
+            "Error": csv_safe(exc.error),
+        }
+        for exc in exceptions
+    ]
 
 
 def write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, str]]) -> None:
@@ -173,22 +189,14 @@ def main() -> None:
 
     root = to_extended_path(args.source)
     emails, exceptions = ingest(args.source)
-    rows, metadata_exceptions = build_rows(emails, root)
+    records, metadata_exceptions = build_rows(emails, root)
     exceptions.extend(metadata_exceptions)
-
-    exception_rows = [
-        {
-            "Custodian": exc.custodian,
-            "FilePath": relative_path(exc.path, root),
-            "Error": csv_safe(exc.error),
-        }
-        for exc in exceptions
-    ]
+    rows = [row for _, row in records]
 
     metadata_csv = args.output_dir / "metadata.csv"
     exceptions_csv = args.output_dir / "exceptions.csv"
     write_csv(metadata_csv, METADATA_FIELDS, rows)
-    write_csv(exceptions_csv, EXCEPTION_FIELDS, exception_rows)
+    write_csv(exceptions_csv, EXCEPTION_FIELDS, exception_rows(exceptions, root))
 
     missing_dates = sum(1 for row in rows if not row["DateSentUTC"])
     print("=== Metadata extraction ===")
