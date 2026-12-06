@@ -1,0 +1,12 @@
+# Sample search terms: one term per line.
+# Lines starting with # and blank lines are ignored.
+# Matching is case-insensitive and whole-word: "contract" does not match "contractor".
+# A * at the end of a word matches any ending: contract* = contract, contracts, contractor.
+# Multi-word lines are phrases; the words must appear next to each other.
+
+budget
+contract*
+confidential
+"Project Falcon"
+energy
+merger

@@ -162,7 +162,15 @@ def write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, str]]) -> 
     characters correctly. newline="" lets the csv module control line endings.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8-sig", newline="") as f:
+    try:
+        f = path.open("w", encoding="utf-8-sig", newline="")
+    except PermissionError:
+        # On Windows, Excel locks any file it has open.
+        raise SystemExit(
+            f"Cannot write {path}: it is open in another program (Excel?). "
+            "Close it and run again."
+        )
+    with f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)

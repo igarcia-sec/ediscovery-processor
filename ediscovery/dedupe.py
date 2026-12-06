@@ -149,6 +149,23 @@ def mark_duplicates(records: list[tuple[IngestedEmail, dict[str, str]]], scope: 
             row["AllCustodians"] = custodians
 
 
+def run_dedupe(
+    source: Path, scope: str = "global"
+) -> tuple[Path, list[tuple[IngestedEmail, dict[str, str]]], list[ProcessingException]]:
+    """Run Stages 1-3 in order: ingest, extract metadata, hash, mark duplicates.
+
+    Returns the source root (as an extended path), the (email, row) records,
+    and every processing exception collected along the way.
+    """
+    root = to_extended_path(source)
+    emails, exceptions = ingest(source)
+    records, metadata_exceptions = build_rows(emails, root)
+    records, hash_exceptions = add_hashes(records)
+    exceptions += metadata_exceptions + hash_exceptions
+    mark_duplicates(records, scope)
+    return root, records, exceptions
+
+
 def print_summary(records: list[tuple[IngestedEmail, dict[str, str]]], scope: str) -> None:
     total = len(records)
     duplicates = sum(1 for _, row in records if row["DuplicateStatus"] == "Duplicate")
@@ -197,13 +214,7 @@ def main() -> None:
     if not args.source.is_dir():
         parser.error(f"source folder not found: {args.source}")
 
-    root = to_extended_path(args.source)
-    emails, exceptions = ingest(args.source)
-    records, metadata_exceptions = build_rows(emails, root)
-    records, hash_exceptions = add_hashes(records)
-    exceptions += metadata_exceptions + hash_exceptions
-
-    mark_duplicates(records, args.scope)
+    root, records, exceptions = run_dedupe(args.source, args.scope)
 
     dedup_csv = args.output_dir / "dedup.csv"
     exceptions_csv = args.output_dir / "exceptions.csv"
