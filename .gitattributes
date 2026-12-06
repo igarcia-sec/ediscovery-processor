@@ -1,0 +1,3 @@
+# Keep sample emails byte-for-byte identical on every machine.
+# If Git converted line endings, their SHA-256 hashes would change.
+samples/** -text
